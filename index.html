@@ -155,6 +155,13 @@
   .tj-datos b{color:var(--ink)}
   .tj-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .tj-acc a.btn{text-decoration:none}
+  .tj-panel{margin-top:12px;padding:12px;border:1.5px dashed var(--line);border-radius:12px;background:var(--paper)}
+  .tj-panel h4{margin:0 0 8px;font-size:.9rem}
+  .tj-panel .fila{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .tj-panel .campo{margin-top:8px}
+  .tj-panel .campo label{font-size:.82rem}
+  .tj-deco{color:var(--ink);font-weight:700}
+  .tj-hist{white-space:pre-wrap;font-size:.8rem}
   .sep-titulo{margin:18px 0 0;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--err);font-weight:700}
   .gate .campo{max-width:220px}
 
@@ -1148,6 +1155,100 @@ function gracias(p){
 }
 function dato(rotulo, valor){ var d = el("div"); d.appendChild(el("b", null, rotulo + " ")); d.appendChild(document.createTextNode(valor)); return d; }
 function claseEstado(e){ return e === "Entregada" ? "entregada" : (e === "Cancelada" ? "cancelada" : ""); }
+var DECORADORES = ["Erika", "Daniel"];
+var MOTIVOS_CANCEL = ["Cliente canceló", "No respondió", "Error al tomar el pedido"];
+var MOTIVOS_FECHA = ["Cliente pospuso", "Error al agendar"];
+var datosBusqueda = [];
+function repintar(modo){
+  if (modo === "entregas") pintarEntregas();
+  else { var box = $("bus-lista"); box.textContent = ""; datosBusqueda.forEach(function(p){ box.appendChild(tarjeta(p, "buscar")); }); }
+}
+function aviso(modo, txt){ $(modo === "entregas" ? "ent-msg" : "bus-msg").textContent = txt; }
+function falloAccion(modo, j, e){
+  var m = errorTexto(e || new Error(j && j.error));
+  if (j && j.error === "pin"){ desbloqueado = false; pintarGates(); }
+  else if (j && j.error && j.error !== "pin" && j.error !== "bloqueado") m = "No se pudo: " + j.error + ".";
+  aviso(modo, m);
+}
+function hora24(txt){
+  var m = /^(\d{1,2}):(\d{2}) ([ap])/.exec(txt || "");
+  if (!m) return "";
+  var h = Number(m[1]) % 12 + (m[3] === "p" ? 12 : 0);
+  return (h < 10 ? "0" : "") + h + ":" + m[2];
+}
+function grupoChips(opciones, onElegir){
+  var fila = el("div", "fila"), elegido = "";
+  var botones = opciones.map(function(o){
+    var b = el("button", "chip", o); b.type = "button"; b.setAttribute("aria-pressed", "false");
+    b.onclick = function(){ elegido = o; botones.forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); }); if (onElegir) onElegir(o); };
+    fila.appendChild(b); return b;
+  });
+  return {nodo: fila, valor: function(){ return elegido; }};
+}
+function campoTexto(rotulo, tipo, valor, id){
+  var c = el("div", "campo"), l = el("label", null, rotulo), i = document.createElement("input");
+  i.type = tipo; i.value = valor || ""; i.id = id; l.setAttribute("for", id); i.autocomplete = "off";
+  c.appendChild(l); c.appendChild(i); return {nodo: c, input: i};
+}
+function llamarAccion(modo, accion, extra, boton, ok){
+  boton.disabled = true;
+  llamar(accion, extra).then(function(j){
+    if (j && j.ok){ ok(j); repintar(modo); }
+    else { boton.disabled = false; falloAccion(modo, j); }
+  }).catch(function(e){ boton.disabled = false; falloAccion(modo, null, e); });
+}
+function panelCancelar(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "¿Por qué se cancela?"));
+  var g = grupoChips(MOTIVOS_CANCEL); w.appendChild(g.nodo);
+  var det = campoTexto("Detalle (opcional)", "text", "", "can-" + p.codigo + "-" + modo); det.input.maxLength = 120; w.appendChild(det.nodo);
+  var err = el("p", "error"); err.hidden = true; w.appendChild(err);
+  var fila = el("div", "fila"), ok = el("button", "btn pri chico", "Confirmar cancelación"), no = el("button", "btn link chico", "Volver");
+  ok.type = no.type = "button"; fila.appendChild(ok); fila.appendChild(no); w.appendChild(fila);
+  no.onclick = cerrar;
+  ok.onclick = function(){
+    if (!g.valor()){ err.textContent = "Elige el motivo."; err.hidden = false; return; }
+    var motivo = g.valor() + (det.input.value.trim() ? " — " + det.input.value.trim() : "");
+    llamarAccion(modo, "estado", {codigo:p.codigo, estado:"Cancelada", motivo:motivo}, ok, function(j){ p.estado = j.estado; p.motivoCancelacion = j.motivoCancelacion; });
+  };
+  return w;
+}
+function panelFecha(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "Cambiar fecha u hora de entrega"));
+  var f = campoTexto("Nueva fecha", "date", p.fecha, "nf-" + p.codigo + "-" + modo), h = campoTexto("Nueva hora (opcional)", "time", hora24(p.hora), "nh-" + p.codigo + "-" + modo);
+  w.appendChild(f.nodo); w.appendChild(h.nodo);
+  w.appendChild(el("p", "ayuda", "Motivo del cambio"));
+  var g = grupoChips(MOTIVOS_FECHA); w.appendChild(g.nodo);
+  var err = el("p", "error"); err.hidden = true; w.appendChild(err);
+  var fila = el("div", "fila"), ok = el("button", "btn pri chico", "Guardar nueva fecha"), no = el("button", "btn link chico", "Volver");
+  ok.type = no.type = "button"; fila.appendChild(ok); fila.appendChild(no); w.appendChild(fila);
+  no.onclick = cerrar;
+  ok.onclick = function(){
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.input.value)){ err.textContent = "Elige la nueva fecha."; err.hidden = false; return; }
+    if (!g.valor()){ err.textContent = "Elige el motivo."; err.hidden = false; return; }
+    llamarAccion(modo, "reprogramar", {codigo:p.codigo, fecha:f.input.value, hora:h.input.value, motivo:g.valor()}, ok, function(j){
+      p.fecha = j.fecha; p.hora = j.hora; p.historialFecha = j.historialFecha;
+      aviso(modo, "Fecha cambiada a " + fechaCorta(j.fecha) + (j.hora && j.hora !== "Sin hora" ? " · " + j.hora : "") + ".");
+      if (modo === "entregas" && j.fecha !== $("ent-fecha").value) cargarEntregas();
+    });
+  };
+  return w;
+}
+function panelDecorado(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "¿Quién decoró la torta?"));
+  var fila = el("div", "fila");
+  DECORADORES.forEach(function(n){
+    var b = el("button", "btn pri chico", n); b.type = "button";
+    b.onclick = function(){ llamarAccion(modo, "decorar", {codigo:p.codigo, quien:n}, b, function(j){ p.decoradaPor = j.decoradaPor; p.decoradaEl = j.decoradaEl; }); };
+    fila.appendChild(b);
+  });
+  if (p.decoradaPor){
+    var q = el("button", "btn link chico", "Quitar marca"); q.type = "button";
+    q.onclick = function(){ llamarAccion(modo, "decorar", {codigo:p.codigo, quien:""}, q, function(j){ p.decoradaPor = ""; p.decoradaEl = ""; }); };
+    fila.appendChild(q);
+  }
+  var no = el("button", "btn link chico", "Volver"); no.type = "button"; no.onclick = cerrar; fila.appendChild(no);
+  w.appendChild(fila); return w;
+}
 function tarjeta(p, modo){
   var t = el("article", "tarjeta " + claseEstado(p.estado));
   var top = el("div", "tj-top"), izq = el("div");
@@ -1162,35 +1263,45 @@ function tarjeta(p, modo){
   if (p.valorAdicionales) d.appendChild(dato("Adicionales:", moneyAny(p.valorAdicionales)));
   if (p.nota) d.appendChild(dato("Nota:", p.nota));
   if (p.atendio) d.appendChild(dato("Atendió:", p.atendio));
+  if (p.decoradaPor){ var dd = dato("🎨 Decorada por:", p.decoradaPor + (p.decoradaEl ? " · " + p.decoradaEl : "")); dd.className = "tj-deco"; d.appendChild(dd); }
+  else if (p.estado !== "Cancelada") d.appendChild(dato("🎨 Decorado:", "pendiente"));
+  if (p.estado === "Cancelada" && p.motivoCancelacion) d.appendChild(dato("Motivo de cancelación:", p.motivoCancelacion));
+  if (p.historialFecha){ var hh = dato("Cambios de fecha:", ""); hh.className = "tj-hist"; hh.appendChild(document.createTextNode("\n" + p.historialFecha)); d.appendChild(hh); }
   if (p.entregadaEl) d.appendChild(dato("Entregada el:", p.entregadaEl));
   t.appendChild(d);
-  var acc = el("div", "tj-acc");
+  var acc = el("div", "tj-acc"), zona = el("div");
+  function abrir(panel){ zona.textContent = ""; zona.appendChild(panel); }
+  function cerrar(){ zona.textContent = ""; }
   if (p.foto && p.foto.indexOf("https://") === 0){
     var a = el("a", "btn sec chico", "Ver foto de referencia"); a.href = p.foto; a.target = "_blank"; a.rel = "noopener"; acc.appendChild(a);
   }
-  if (modo === "entregas" && p.estado !== "Entregada" && p.estado !== "Cancelada"){
+  var abierto = p.estado !== "Entregada" && p.estado !== "Cancelada";
+  if (abierto){
     var be = el("button", "btn pri chico", "Entregar"); be.type = "button";
-    be.onclick = function(){ cambiarEstado(p, "Entregada", be); };
+    be.onclick = function(){ llamarAccion(modo, "estado", {codigo:p.codigo, estado:"Entregada"}, be, function(j){ p.estado = j.estado; p.entregadaEl = j.entregadaEl; }); };
+    acc.appendChild(be);
+  }
+  if (p.estado !== "Cancelada"){
+    var bd = el("button", "btn sec chico", p.decoradaPor ? "Cambiar decorador" : "Decorado"); bd.type = "button";
+    bd.onclick = function(){ abrir(panelDecorado(p, modo, cerrar)); }; acc.appendChild(bd);
+  }
+  if (abierto){
+    var bf = el("button", "btn sec chico", "Cambiar fecha"); bf.type = "button";
+    bf.onclick = function(){ abrir(panelFecha(p, modo, cerrar)); }; acc.appendChild(bf);
     var bc = el("button", "btn link chico", "Cancelar pedido"); bc.type = "button"; bc.style.width = "auto";
-    var armado = false, tm = null;
-    bc.onclick = function(){
-      if (!armado){ armado = true; bc.textContent = "¿Seguro? Toca otra vez"; tm = setTimeout(function(){ armado = false; bc.textContent = "Cancelar pedido"; }, 4000); return; }
-      clearTimeout(tm); cambiarEstado(p, "Cancelada", bc);
-    };
-    acc.appendChild(be); acc.appendChild(bc);
+    bc.onclick = function(){ abrir(panelCancelar(p, modo, cerrar)); }; acc.appendChild(bc);
+  }
+  if (p.estado === "Cancelada"){
+    var br = el("button", "btn sec chico", "Reabrir pedido"); br.type = "button";
+    br.onclick = function(){ llamarAccion(modo, "estado", {codigo:p.codigo, estado:"Pendiente"}, br, function(j){ p.estado = "Pendiente"; p.motivoCancelacion = ""; }); };
+    acc.appendChild(br);
   }
   if (p.estado === "Entregada" && p.telefono){
     var g = el("a", "btn wa chico", "Enviar agradecimiento por WhatsApp"); g.href = gracias(p); g.target = "_blank"; g.rel = "noopener"; g.style.width = "auto"; acc.appendChild(g);
   }
   if (acc.childNodes.length) t.appendChild(acc);
+  t.appendChild(zona);
   return t;
-}
-function cambiarEstado(p, estado, boton){
-  boton.disabled = true;
-  llamar("estado", {codigo:p.codigo, estado:estado}).then(function(j){
-    if (j && j.ok){ p.estado = j.estado; if (j.entregadaEl) p.entregadaEl = j.entregadaEl; pintarEntregas(); }
-    else { boton.disabled = false; $("ent-msg").textContent = errorTexto(new Error(j && j.error)); if (j && j.error === "pin"){ desbloqueado = false; pintarGates(); } }
-  }).catch(function(e){ boton.disabled = false; $("ent-msg").textContent = errorTexto(e); });
 }
 var datosEntregas = {pedidos:[], atrasados:[]};
 function pintarEntregas(){
@@ -1230,7 +1341,7 @@ function buscarCliente(){
     if (j && j.ok){
       var ps = j.pedidos || [];
       $("bus-msg").textContent = ps.length ? ps.length + (ps.length === 1 ? " pedido encontrado." : " pedidos encontrados.") : "Este celular no tiene pedidos guardados.";
-      ps.forEach(function(p){ $("bus-lista").appendChild(tarjeta(p, "buscar")); });
+      datosBusqueda = ps; repintar("buscar");
     } else { $("bus-msg").textContent = errorTexto(new Error(j && j.error)); if (j && j.error === "pin"){ desbloqueado = false; pintarGates(); } }
   }).catch(function(e){ $("bus-ir").disabled = false; $("bus-msg").textContent = errorTexto(e); });
 }

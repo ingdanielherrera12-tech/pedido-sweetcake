@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#FBF3E6">
+
 <style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
-<title>Pedidos Mostrador Sweet Cake</title>
+<title>Pedidos Mostrador Sweet Cake</title><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#B84F2E">
 <meta name="claude:search" content="Herramienta de la panadería Sweet Cake para tomar pedidos de tortas en el mostrador. Se arma la torta con el cliente, se anotan sus datos, la fecha de entrega, el domicilio, la foto de referencia y el anticipo, y el resumen se envía por WhatsApp. También permite cerrar entregas y buscar los pedidos de un cliente por teléfono con un PIN. Colores café y crema, pensada para celular o tableta.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -602,25 +602,53 @@ function bloqueEntrega(){
   L.push("🧾 Saldo pendiente: " + saldoTxt(tt));
   return L;
 }
+/* Mensajes cortos: unas pocas líneas por pedido */
+function tamCorto(x){ return x.tam.replace(/\s*\(.*$/, ""); }
+function decoCorta(x){ return x.deco.replace(/\s*\(.*?\)/g, ""); }
+function recorte(t, n){ t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1).trim() + "…" : t; }
+function resumenProductos(){
+  var ks = Object.keys(cart);
+  if (!ks.length) return "";
+  return "🍰 " + ks.map(function(k){ return cart[k].c + " x " + cart[k].n; }).join(", ");
+}
+function lineaEntrega(){
+  var fch = $("fecha").value, hr = horaTxt($("hora").value);
+  var e = "📅 " + fechaCorta(fch) + (hr ? " · " + hr : "");
+  if (tipoEnt() === "Domicilio") e += " · 🛵 " + ($("dir").value.trim() || "domicilio") + (domVal() > 0 ? " (" + money(domVal()) + ")" : "");
+  else e += " · 🏬 Recoge en tienda";
+  return e;
+}
+function lineaDinero(){
+  var tt = totales();
+  return "💰 Total " + totalTxt(tt) + " · Anticipo " + money(anticipoVal()) + " · Saldo " + saldoTxt(tt);
+}
 function mensajeCliente(){
   var nombre = $("nombre").value.trim(), nota = $("nota").value.trim();
-  var L = ["Hola " + (nombre || "") + " 👋, gracias por visitarnos en " + NEGOCIO + ". Este es el resumen de tu pedido " + (idPedido || "") + ":", ""];
-  L = L.concat(lineasPedido(), bloqueEntrega());
-  L.push("🧾 Comprobante entregado: " + ($("comprobante").checked ? "sí" : "no"));
-  if (nota) L.push("📝 Nota: " + nota);
-  L.push("");
-  L.push("Si necesitas cambiar algo, respóndenos por este chat. ¡Gracias por elegirnos!");
+  var L = ["Hola " + (nombre || "") + " 👋, gracias por visitarnos en " + NEGOCIO + ". Tu pedido " + (idPedido || "") + ":"];
+  tortas.forEach(function(x, i){
+    var d = [tamCorto(x) + " " + x.sabor.toLowerCase(), decoCorta(x) + (x.tema ? ": " + recorte(x.tema, 70) : "")];
+    if (x.adic.length) d.push(x.adic.join(", "));
+    L.push("🎂 " + (tortas.length > 1 ? "Torta " + (i + 1) + ": " : "") + d.join(" · "));
+  });
+  var pr = resumenProductos(); if (pr) L.push(pr);
+  L.push(lineaEntrega());
+  L.push(lineaDinero());
+  if (nota) L.push("📝 " + recorte(nota, 120));
+  L.push("¿Algún cambio? Respóndenos por este chat. ¡Gracias por elegirnos!");
   return L.join("\n");
 }
 function mensajeProduccion(){
   var nombre = $("nombre").value.trim(), nota = $("nota").value.trim(), quien = $("atendio").value.trim();
-  var L = ["🧾 NUEVO PEDIDO " + (idPedido || "") + " (mostrador)", ""];
-  L.push("👤 Nombre: " + (nombre || "—"));
-  L.push("📞 Teléfono: " + (telNorm() || "—"));
-  L.push("");
-  L = L.concat(lineasPedido(), bloqueEntrega());
-  L.push("🧾 Comprobante entregado: " + ($("comprobante").checked ? "sí" : "no"));
-  if (nota) L.push("📝 Nota: " + nota);
+  var L = ["🧾 PEDIDO " + (idPedido || "") + " · " + (nombre || "—") + " · " + (telNorm() || "—")];
+  tortas.forEach(function(x, i){
+    L.push("🎂 " + (tortas.length > 1 ? "TORTA " + (i + 1) + ": " : "") + tamCorto(x) + " · " + x.sabor);
+    L.push("🎨 " + decoCorta(x) + (x.tema ? ": " + x.tema : "") + (x.adic.length ? " · ➕ " + x.adic.join(", ") : ""));
+  });
+  var pr = resumenProductos(); if (pr) L.push(pr);
+  if (hayFoto()) L.push("📷 Con foto de referencia");
+  L.push(lineaEntrega());
+  L.push(lineaDinero() + (pagoSel() ? " · " + pagoSel() : "") + ($("comprobante").checked ? " · con comprobante" : ""));
+  if (nota) L.push("📝 " + nota);
   if (quien) L.push("🧑‍🍳 Atendió: " + quien);
   return L.join("\n");
 }
@@ -1163,7 +1191,8 @@ function repintar(modo){
   if (modo === "entregas") pintarEntregas();
   else { var box = $("bus-lista"); box.textContent = ""; datosBusqueda.forEach(function(p){ box.appendChild(tarjeta(p, "buscar")); }); }
 }
-function aviso(modo, txt){ $(modo === "entregas" ? "ent-msg" : "bus-msg").textContent = txt; }
+var flashEnt = "";
+function aviso(modo, txt){ $(modo === "entregas" ? "ent-msg" : "bus-msg").textContent = txt; if (modo === "entregas") flashEnt = txt; }
 function falloAccion(modo, j, e){
   var m = errorTexto(e || new Error(j && j.error));
   if (j && j.error === "pin"){ desbloqueado = false; pintarGates(); }
@@ -1249,6 +1278,76 @@ function panelDecorado(p, modo, cerrar){
   var no = el("button", "btn link chico", "Volver"); no.type = "button"; no.onclick = cerrar; fila.appendChild(no);
   w.appendChild(fila); return w;
 }
+var quienUlt = "";
+try { quienUlt = localStorage.getItem("sc_quien") || ""; } catch(e){}
+function recordarQuien(v){ quienUlt = v; try { localStorage.setItem("sc_quien", v); } catch(e){} }
+function aplicar(p, j){ ["anticipo","saldo","total","pedido","nota","historial","comprobante","pago"].forEach(function(k){ if (j[k] !== undefined) p[k] = j[k]; }); }
+function esNum(v){ return typeof v === "number" && isFinite(v); }
+function panelPago(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "Registrar pago"));
+  w.appendChild(el("p", "ayuda", "Total: " + moneyAny(p.total) + " · Pagado: " + moneyAny(p.anticipo) + " · Saldo: " + moneyAny(p.saldo)));
+  var id = p.codigo + "-" + modo;
+  var m = campoTexto("Valor que paga ahora", "text", "", "pm-" + id); m.input.inputMode = "numeric"; m.input.placeholder = "Ej: 20000"; w.appendChild(m.nodo);
+  if (esNum(p.saldo) && p.saldo > 0){
+    var tot = el("button", "btn sec chico", "Pagó el saldo completo (" + moneyAny(p.saldo) + ")"); tot.type = "button"; tot.style.marginTop = "8px";
+    tot.onclick = function(){ m.input.value = String(p.saldo); }; w.appendChild(tot);
+  }
+  w.appendChild(el("p", "ayuda", "Forma de pago"));
+  var g = grupoChips(["Efectivo", "Transferencia"]); w.appendChild(g.nodo);
+  var comp = false, bc = el("button", "chip", "Con comprobante"); bc.type = "button"; bc.setAttribute("aria-pressed", "false");
+  bc.onclick = function(){ comp = !comp; bc.setAttribute("aria-pressed", String(comp)); }; g.nodo.appendChild(bc);
+  var q = campoTexto("Quién recibió el pago", "text", quienUlt, "pq-" + id); q.input.maxLength = 60; w.appendChild(q.nodo);
+  var err = el("p", "error"); err.hidden = true; w.appendChild(err);
+  var fila = el("div", "fila"), ok = el("button", "btn pri chico", "Registrar pago"), no = el("button", "btn link chico", "Volver");
+  ok.type = no.type = "button"; fila.appendChild(ok); fila.appendChild(no); w.appendChild(fila);
+  no.onclick = cerrar;
+  ok.onclick = function(){
+    var monto = digitos(m.input.value);
+    if (monto < 1){ err.textContent = "Escribe el valor que paga."; err.hidden = false; return; }
+    if (esNum(p.saldo) && monto > p.saldo){ err.textContent = "El valor supera el saldo (" + moneyAny(p.saldo) + ")."; err.hidden = false; return; }
+    if (!g.valor()){ err.textContent = "Elige la forma de pago."; err.hidden = false; return; }
+    recordarQuien(q.input.value.trim());
+    llamarAccion(modo, "pago", {codigo:p.codigo, monto:monto, forma:g.valor(), comprobante:comp, quien:q.input.value.trim()}, ok, function(j){
+      aplicar(p, j); aviso(modo, "Pago de " + moneyAny(monto) + " registrado. Saldo: " + moneyAny(j.saldo) + ".");
+    });
+  };
+  return w;
+}
+function panelAgregar(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "Agregar un producto al pedido"));
+  var id = p.codigo + "-" + modo;
+  var d = campoTexto("Qué se agrega", "text", "", "ad-" + id); d.input.maxLength = 150; d.input.placeholder = "Ej: Caja de 6 cupcakes"; w.appendChild(d.nodo);
+  var v = campoTexto("Valor (déjalo vacío si no tiene costo)", "text", "", "av-" + id); v.input.inputMode = "numeric"; w.appendChild(v.nodo);
+  var q = campoTexto("Quién lo registra", "text", quienUlt, "aq-" + id); q.input.maxLength = 60; w.appendChild(q.nodo);
+  var err = el("p", "error"); err.hidden = true; w.appendChild(err);
+  var fila = el("div", "fila"), ok = el("button", "btn pri chico", "Agregar al pedido"), no = el("button", "btn link chico", "Volver");
+  ok.type = no.type = "button"; fila.appendChild(ok); fila.appendChild(no); w.appendChild(fila);
+  no.onclick = cerrar;
+  ok.onclick = function(){
+    if (d.input.value.trim().length < 2){ err.textContent = "Describe qué se agrega."; err.hidden = false; return; }
+    recordarQuien(q.input.value.trim());
+    llamarAccion(modo, "agregar", {codigo:p.codigo, descripcion:d.input.value.trim(), valor:digitos(v.input.value), quien:q.input.value.trim()}, ok, function(j){
+      aplicar(p, j); aviso(modo, "Producto agregado. Total: " + moneyAny(j.total) + " · Saldo: " + moneyAny(j.saldo) + ".");
+    });
+  };
+  return w;
+}
+function panelNota(p, modo, cerrar){
+  var w = el("div", "tj-panel"); w.appendChild(el("h4", null, "Agregar una nota"));
+  var id = p.codigo + "-" + modo;
+  var t = campoTexto("Nota", "text", "", "nt-" + id); t.input.maxLength = 300; w.appendChild(t.nodo);
+  var q = campoTexto("Quién la registra", "text", quienUlt, "nq-" + id); q.input.maxLength = 60; w.appendChild(q.nodo);
+  var err = el("p", "error"); err.hidden = true; w.appendChild(err);
+  var fila = el("div", "fila"), ok = el("button", "btn pri chico", "Guardar nota"), no = el("button", "btn link chico", "Volver");
+  ok.type = no.type = "button"; fila.appendChild(ok); fila.appendChild(no); w.appendChild(fila);
+  no.onclick = cerrar;
+  ok.onclick = function(){
+    if (t.input.value.trim().length < 2){ err.textContent = "Escribe la nota."; err.hidden = false; return; }
+    recordarQuien(q.input.value.trim());
+    llamarAccion(modo, "nota", {codigo:p.codigo, texto:t.input.value.trim(), quien:q.input.value.trim()}, ok, function(j){ aplicar(p, j); aviso(modo, "Nota guardada."); });
+  };
+  return w;
+}
 function tarjeta(p, modo){
   var t = el("article", "tarjeta " + claseEstado(p.estado));
   var top = el("div", "tj-top"), izq = el("div");
@@ -1267,6 +1366,7 @@ function tarjeta(p, modo){
   else if (p.estado !== "Cancelada") d.appendChild(dato("🎨 Decorado:", "pendiente"));
   if (p.estado === "Cancelada" && p.motivoCancelacion) d.appendChild(dato("Motivo de cancelación:", p.motivoCancelacion));
   if (p.historialFecha){ var hh = dato("Cambios de fecha:", ""); hh.className = "tj-hist"; hh.appendChild(document.createTextNode("\n" + p.historialFecha)); d.appendChild(hh); }
+  if (p.historial){ var ph = dato("Pagos y cambios:", ""); ph.className = "tj-hist"; ph.appendChild(document.createTextNode("\n" + p.historial)); d.appendChild(ph); }
   if (p.entregadaEl) d.appendChild(dato("Entregada el:", p.entregadaEl));
   t.appendChild(d);
   var acc = el("div", "tj-acc"), zona = el("div");
@@ -1284,6 +1384,18 @@ function tarjeta(p, modo){
   if (p.estado !== "Cancelada"){
     var bd = el("button", "btn sec chico", p.decoradaPor ? "Cambiar decorador" : "Decorado"); bd.type = "button";
     bd.onclick = function(){ abrir(panelDecorado(p, modo, cerrar)); }; acc.appendChild(bd);
+  }
+  if (p.estado !== "Cancelada" && !(p.estado === "Entregada" && p.saldo === 0)){
+    var bp = el("button", "btn sec chico", "Registrar pago"); bp.type = "button";
+    bp.onclick = function(){ abrir(panelPago(p, modo, cerrar)); }; acc.appendChild(bp);
+  }
+  if (abierto){
+    var ba = el("button", "btn sec chico", "Agregar producto"); ba.type = "button";
+    ba.onclick = function(){ abrir(panelAgregar(p, modo, cerrar)); }; acc.appendChild(ba);
+  }
+  if (p.estado !== "Cancelada"){
+    var bn = el("button", "btn sec chico", "Agregar nota"); bn.type = "button";
+    bn.onclick = function(){ abrir(panelNota(p, modo, cerrar)); }; acc.appendChild(bn);
   }
   if (abierto){
     var bf = el("button", "btn sec chico", "Cambiar fecha"); bf.type = "button";
@@ -1313,9 +1425,10 @@ function pintarEntregas(){
   }
   datosEntregas.pedidos.forEach(function(p){ box.appendChild(tarjeta(p, "entregas")); });
   var pend = datosEntregas.pedidos.filter(function(p){ return p.estado !== "Entregada" && p.estado !== "Cancelada"; }).length;
-  $("ent-msg").textContent = datosEntregas.pedidos.length
+  var resumenEnt = datosEntregas.pedidos.length
     ? datosEntregas.pedidos.length + (datosEntregas.pedidos.length === 1 ? " pedido" : " pedidos") + " para esta fecha, " + pend + " por entregar."
     : "No hay pedidos para esta fecha.";
+  $("ent-msg").textContent = (flashEnt ? flashEnt + " " : "") + resumenEnt; flashEnt = "";
 }
 function cargarEntregas(){
   if (!desbloqueado) return;
